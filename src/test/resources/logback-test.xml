@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Used only when running tests (takes priority over logback-spring.xml): console only, no log files -->
+<configuration>
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [req:%X{requestId:--}] [user:%X{user:-anonymous}] %logger{36} - %msg%n%ex</pattern>
+        </encoder>
+    </appender>
+
+    <logger name="com.moviecollection" level="INFO"/>
+
+    <root level="WARN">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

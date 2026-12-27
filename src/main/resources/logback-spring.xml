@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging configuration (Logback, Spring Boot's default logging provider).
+  The "-spring" suffix lets Spring Boot load this file, so <springProfile> and <springProperty> can be used.
+
+  Files (folder from logging.file.path, default "logs"):
+    logs/movie-collection-manager.log         every entry at the configured level
+    logs/movie-collection-manager-error.log   ERROR entries only (unexpected failures, with stack traces)
+    logs/archive/...log.gz                    rolled files: a new file every day or when a file reaches 10 MB
+
+  Profiles:
+    dev  (default)  colored console + both files; app at DEBUG, SQL statements logged
+    prod            plain console + both files; app at INFO, everything else WARN and above
+
+  Every line carries the request id and the signed-in user, e.g.
+    2026-12-27 10:15:02.123 INFO  [http-nio-8080-exec-3] [req:4f2a9c1e] [user:admin] c.m.service.DirectorService - Director created: id=7
+  Passwords, password hashes and Authorization headers are never logged. Line breaks inside a message are
+  replaced with spaces (%replace below), so user input cannot forge extra log lines.
+-->
+<configuration>
+
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="movie-collection-manager"/>
+    <springProperty scope="context" name="LOG_DIR" source="logging.file.path" defaultValue="logs"/>
+
+    <!-- requestId and user come from the MDC (see RequestLoggingFilter and MdcUserFilter) -->
+    <property name="FILE_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [req:%X{requestId:--}] [user:%X{user:-anonymous}] %logger{40} - %replace(%msg){'[\r\n]+', ' '}%n%ex"/>
+    <property name="CONSOLE_PATTERN"
+              value="%d{HH:mm:ss.SSS} %highlight(%-5level) [req:%X{requestId:--}] [user:%X{user:-anonymous}] %cyan(%logger{36}) - %replace(%msg){'[\r\n]+', ' '}%n%ex"/>
+
+    <!-- Main log file: rolls daily and at 10 MB, keeps 30 days, at most 1 GB of archives -->
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/${APP_NAME}.log</file>
+        <encoder>
+            <pattern>${FILE_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/archive/${APP_NAME}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>30</maxHistory>
+            <totalSizeCap>1GB</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <!-- Separate error log: only ERROR entries; kept longer (90 days) -->
+    <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/${APP_NAME}-error.log</file>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>ERROR</level>
+        </filter>
+        <encoder>
+            <pattern>${FILE_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/archive/${APP_NAME}-error.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>90</maxHistory>
+            <totalSizeCap>500MB</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <!-- ===================== dev (and any profile other than prod) ===================== -->
+    <springProfile name="!prod">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <pattern>${CONSOLE_PATTERN}</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+
+        <logger name="com.moviecollection" level="DEBUG"/>
+        <!-- SQL statements (without bound values, so no password hashes end up in the log) -->
+        <logger name="org.hibernate.SQL" level="DEBUG"/>
+        <logger name="org.springframework.security" level="INFO"/>
+
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="FILE"/>
+            <appender-ref ref="ERROR_FILE"/>
+        </root>
+    </springProfile>
+
+    <!-- ===================== prod ===================== -->
+    <springProfile name="prod">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+                <level>INFO</level>
+            </filter>
+            <encoder>
+                <pattern>${FILE_PATTERN}</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+
+        <logger name="com.moviecollection" level="INFO"/>
+
+        <root level="WARN">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="FILE"/>
+            <appender-ref ref="ERROR_FILE"/>
+        </root>
+    </springProfile>
+
+</configuration>
