@@ -27,3 +27,64 @@ jobs:
           name: surefire-reports
           path: target/surefire-reports/
           if-no-files-found: ignore
+
+  # Starts the real application and checks it from the outside: Postman collection, Swagger,
+  # localization, log files (dev profile), then the prod profile.
+  smoke-test:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build jar
+        run: bash ./mvnw -B -ntp package -DskipTests
+
+      - name: Start application (dev profile, the default)
+        run: |
+          java -jar target/movie-collection-manager-*.jar > app-dev.out 2>&1 &
+          echo $! > app.pid
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/api/status > /dev/null && break; sleep 2; done
+          curl -sf http://localhost:8080/api/status
+
+      - name: Run Postman collection (Newman)
+        run: npx --yes newman@6 run postman/Movie-Collection-Manager.postman_collection.json --reporters cli
+
+      - name: Smoke checks (Swagger, i18n, logging)
+        run: bash .github/scripts/smoke-checks.sh
+
+      - name: Restart with prod profile
+        run: |
+          kill $(cat app.pid); sleep 5
+          LOG_DIR=logs-prod java -jar target/movie-collection-manager-*.jar --spring.profiles.active=prod > app-prod.out 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/api/status > /dev/null && break; sleep 2; done
+          curl -sf http://localhost:8080/api/status
+          curl -s -o /dev/null http://localhost:8080/api/movies/987654
+          sleep 1
+          echo "--- prod log ---"; cat logs-prod/movie-collection-manager.log
+          test -s logs-prod/movie-collection-manager.log
+          ! grep -q " DEBUG " logs-prod/movie-collection-manager.log
+          ! grep -q "org.hibernate.SQL" logs-prod/movie-collection-manager.log
+          grep -q "Started MovieCollectionManagerApplication" logs-prod/movie-collection-manager.log
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/h2-console/)" != 200 ]
+          echo "prod profile checks passed"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-logs
+          path: |
+            logs/
+            logs-prod/
+            app-dev.out
+            app-prod.out
